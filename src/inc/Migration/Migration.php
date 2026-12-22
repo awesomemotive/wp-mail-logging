@@ -173,6 +173,7 @@ class Migration {
      *
      * @since 1.12.0
      *
+     * @access private
      * @return bool
      */
     private function is_migration_needed() {
@@ -181,14 +182,8 @@ class Migration {
             return $this->is_migration_needed;
         }
 
-        if (
-            version_compare( $this->get_current_version(), self::VERSION, '<' ) &&
-            ! get_option( self::MIGRATION_NOTICE_DISMISS_DB_KEY, false )
-        ) {
-            $this->is_migration_needed = true;
-        } else {
-            $this->is_migration_needed = false;
-        }
+        // Dismissing the banner does not change the installed database version.
+        $this->is_migration_needed = version_compare( $this->get_current_version(), self::VERSION, '<' );
 
         return $this->is_migration_needed;
     }
@@ -244,6 +239,7 @@ class Migration {
      *
      * @since 1.12.0
      *
+     * @access private
      * @return void
      */
     private function dismiss_db_upgrade_banner() {
@@ -255,7 +251,8 @@ class Migration {
             $wpdb->prepare(
                 'SELECT CHARACTER_SET_NAME
                 FROM information_schema.columns
-                WHERE TABLE_NAME = %s
+                WHERE TABLE_SCHEMA = DATABASE()
+                AND TABLE_NAME = %s
                 AND COLUMN_NAME = "subject";',
                 WPML_Plugin::getTablename( 'mails' )
             )
@@ -306,6 +303,7 @@ class Migration {
      *
      * @since 1.12.0
      *
+     * @access public
      * @return void
      */
     public function display_migration_notice() {
@@ -314,6 +312,7 @@ class Migration {
             ! $this->is_wp_mail_logging_admin_page() ||
             ( ! empty( $_GET['tab'] ) && $_GET['tab'] === 'settings' ) ||
             ! $this->is_migration_needed() ||
+            get_option( self::MIGRATION_NOTICE_DISMISS_DB_KEY, false ) ||
             get_option( self::MIGRATION_ADMIN_NOTICE_DISMISS_DB_KEY, false )
         ) {
             return;
@@ -378,6 +377,7 @@ class Migration {
      *
      * @param string $tab Current tab in WP Mail Logging page.
      *
+     * @access public
      * @return void
      */
     public function display_migration_section( $tab ) {
@@ -385,7 +385,16 @@ class Migration {
         if ( ! $this->is_migration_needed() || $tab !== 'settings' || $this->is_success ) {
             return;
         }
+
+        $dismissed = get_option( self::MIGRATION_NOTICE_DISMISS_DB_KEY, false );
+        if ( $dismissed && ! current_user_can( 'manage_options' ) ) {
+            return;
+        }
         ?>
+        <?php if ( $dismissed ) : ?>
+            <details>
+            <summary><?php esc_html_e( 'Database Upgrade', 'wp-mail-logging' ); ?></summary>
+        <?php endif; ?>
         <div id="wp-mail-logging-setting-db-upgrade"
              class="wp-mail-logging-setting-row wp-mail-logging-settings-bottom wp-mail-logging-setting-row-content wp-mail-logging-clearfix section-heading"
              data-dismiss="<?php echo esc_attr( wp_create_nonce( self::MIGRATION_NOTICE_DISMISS_NONCE ) ); ?>">
@@ -413,9 +422,11 @@ class Migration {
                 </li>
             </ul>
 
-            <p>
-                <i><?php esc_html_e( 'If you do not need these improvements, you can keep using the plugin as is and dismiss this banner in the top right corner.', 'wp-mail-logging' ); ?></i>
-            </p>
+            <?php if ( ! $dismissed ) : ?>
+                <p>
+                    <i><?php esc_html_e( 'If you do not need these improvements, you can keep using the plugin as is and dismiss this banner in the top right corner.', 'wp-mail-logging' ); ?></i>
+                </p>
+            <?php endif; ?>
 
             <p>
                 <?php
@@ -455,8 +466,13 @@ class Migration {
                 <button id="wp-mail-logging-btn-db-upgrade" class="button button-primary wp-mail-logging-btn wp-mail-logging-btn-lg" type="button"><?php esc_attr_e( 'Upgrade', 'wp-mail-logging' ); ?></button>
             </p>
 
-            <button type="button" class="notice-dismiss"><span class="screen-reader-text"><?php esc_html_e( 'Dismiss this notice.', 'wp-mail-logging' ); ?></span></button>
+            <?php if ( ! $dismissed ) : ?>
+                <button type="button" class="notice-dismiss"><span class="screen-reader-text"><?php esc_html_e( 'Dismiss this notice.', 'wp-mail-logging' ); ?></span></button>
+            <?php endif; ?>
         </div>
+        <?php if ( $dismissed ) : ?>
+            </details>
+        <?php endif; ?>
         <?php
     }
 
